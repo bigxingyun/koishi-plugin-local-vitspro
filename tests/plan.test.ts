@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decidePlan, degradeActionFor } from '../src/core/plan'
+import { decidePlan, degradeActionFor } from '../src/engine/text/plan'
 
 describe('decidePlan', () => {
     const options = { minChars: 2, maxChars: 300, maxTextChars: 2000 }

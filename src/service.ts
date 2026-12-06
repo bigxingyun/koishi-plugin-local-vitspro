@@ -2,9 +2,10 @@ import { Context, h } from 'koishi'
 import * as VitsModule from '@initencounter/vits'
 import type {} from '@initencounter/vits'
 import { Config } from './config'
-import { Pipeline } from './core/pipeline'
-import { ElementLike } from './core/element'
-import { SynthesizeOptions } from './types'
+import { VoiceRuntime } from './runtime/engine'
+import { RuntimePipeline } from './runtime/facade'
+import type { ElementLike } from './runtime/finish'
+import type { SynthesizeOptions } from './types'
 
 interface VitsLike {
     say(options: {
@@ -31,12 +32,12 @@ function resolveVitsClass(mod: any): VitsConstructor {
 const VitsBase = resolveVitsClass(VitsModule)
 
 /**
- * 与 chatluna / chatluna-character 的兼容层：
- * 只实现 `@initencounter/vits` 的 `say()`，其它能力通过 `pipeline` 暴露。
+ * 服务层：只做 Koishi 元素转换，业务全部在 `VoiceRuntime` + `RuntimePipeline`。
  */
 export class VitsProService extends VitsBase {
-    readonly pipeline: Pipeline
-    /** 配置归一化时发现的问题（vitsdebug 会展示） */
+    readonly runtime: VoiceRuntime
+    readonly pipeline: RuntimePipeline
+    /** 配置/适配器加载问题（vitsdebug 会展示） */
     configIssues: string[] = []
 
     constructor(
@@ -44,14 +45,17 @@ export class VitsProService extends VitsBase {
         public readonly config: Config
     ) {
         super(ctx)
-        this.pipeline = new Pipeline({
-            http: (ctx as unknown as { http: any }).http,
-            logger: ctx.logger('vitspro'),
-            config,
-            backends: () => config.backends,
-            // 多段补发也必须是真实 Element，否则 satori 会报 Invalid content
-            toElement
+        this.runtime = new VoiceRuntime(ctx, config, {
+            logger: ctx.logger('vitspro')
         })
+        this.pipeline = new RuntimePipeline({
+            runtime: this.runtime,
+            config,
+            logger: ctx.logger('vitspro')
+        })
+        this.runtime.start()
+        ctx.effect(() => () => this.runtime.dispose())
+        this.configIssues = this.runtime.loadWarnings()
     }
 
     async say(options: {
@@ -75,14 +79,15 @@ export class VitsProService extends VitsBase {
         const element = await this.pipeline.synthesize(text, options)
         return toElement(element)
     }
+
+    async dispose(): Promise<void> {
+        await this.runtime.dispose()
+    }
 }
 
 /**
- * 核心管道返回的是最小元素结构，这里必须用 koishi `h` 重新构造。
- *
- * 直接把 `{ type, attrs, children }` 交给 satori 会抛
- * `TypeError: Invalid content: [object Object]`（chatluna-character 转发时触发）。
- * 上游 luna-vits 的 `predict` 也是直接返回 `h.audio(...)`，这里保持一致。
+ * 核心返回最小元素结构，这里必须用 koishi `h` 重新构造。
+ * 直接交给 satori 会抛 `Invalid content`。
  */
 export function toElement(element: ElementLike): h {
     if (!element || typeof element !== 'object') return h.text('')

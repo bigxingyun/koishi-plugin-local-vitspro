@@ -5,60 +5,41 @@
 [![license](https://img.shields.io/npm/l/koishi-plugin-local-vitspro)](https://github.com/bigxingyun/koishi-plugin-local-vitspro/blob/main/LICENSE)
 [![stars](https://img.shields.io/github/stars/bigxingyun/koishi-plugin-local-vitspro)](https://github.com/bigxingyun/koishi-plugin-local-vitspro)
 
-Koishi 的多后端 TTS 聚合插件。把 `vits-simple-api`、`GPT-SoVITS（v2 / v1）`、`fish-audio`、`QQ 声聊` 收进同一个 `vits` 服务，供 [chatluna](https://github.com/ChatLunaLab/chatluna)、[chatluna-character](https://github.com/ChatLunaLab/chatluna-character) 直接调用。
+Koishi 的多后端 TTS 聚合插件。把 vits-simple-api、GPT-SoVITS、GSV API、fish-audio、QQ 声聊收进同一个 `vits` 服务，供 [chatluna](https://github.com/ChatLunaLab/chatluna)、[chatluna-character](https://github.com/ChatLunaLab/chatluna-character) 直接调用。
 
-它重点解决三件事：
+**0.2.0 起是 SVP/1 分层重构版本**：插件只认一套内部标准协议，厂商差异全部外置到 `presets/` 或你的 `data/local-vitspro/adapters/` 目录。接入一个新 TTS 通常只需要两个文件，不用改插件代码、不用等发版。
 
-- **长句不被序列化格式切碎**——chatluna 传来的 `<message><voice>…</voice></message>` 会被解包成纯文本，整段合成；
-- **超时按后端真实速度算**——用基准测速拟合「字数 → 耗时」，不同后端、不同文本长度给不同预算，而不是拍一个固定 60 秒；
-- **后端抽风时快速降级**——有限退避 + 半开探测，降级有提示、可查状态，不会把 bot 卡住。
+- 10 分钟接入教程：[docs/quickstart.md](docs/quickstart.md)
+- 适配器完整规范：[docs/adapter-spec.md](docs/adapter-spec.md)
+- 0.1.15 迁移：[docs/migration-0.2.md](docs/migration-0.2.md)
+- 验收记录：[docs/acceptance-record.md](docs/acceptance-record.md) · [人工清单](docs/acceptance-manual.md) · [自测指南](docs/selftest-guide.md)
 
-## 工作机制
+## 它解决什么问题
 
-### 1. 输入归一化
+- **长句不被序列化格式切碎**：chatluna 传来的 `<output><message><voice>…</voice></message></output>` 会解包成纯文本，整段合成。
+- **超时按真实速度算，且真的会取消**：一个请求一个 Deadline，所有阶段共享预算；超时用 AbortSignal 中断连接，不再「插件还在合成、外层已经打回」。
+- **后端抽风快速降级**：排队、重试、滑动窗口熔断、半开租约；失败原因细分到阶段，`vitsdebug why` 能直接看到卡在哪。
+- **不再认识厂商字段**：`voice` 只是一个不透明参数档（`params`），模型/情感/参考音频怎么映射由适配器说了算。
 
-```
-<output><message quote="123"><voice id="1">今天天气不错…</voice></message></output>
-        │  解包容器 / 反转义 / 去 Markdown / 去元素 / 去 emoji
-        ▼
-今天天气不错…
-```
+## 架构
 
-`<voice id>` 会作为讲者提示；二次序列化的 `&lt;message&gt;` 也能还原。
-
-### 2. 长文本切片
-
-整段不超过 `split.maxSegmentChars`（默认 120）就不切；超过才在窗口内找**最后一个句末标点**切开：
-
-- 支持 `zh_period`（中文句号）/ `zh_comma`（中文逗号）/ `en_period`（英文句号）/ `en_comma`（英文逗号）/ `none`（不切）；
-- 引号、括号、URL、小数、英文缩写内部不切；
-- 过短的段并入相邻段，段数超过上限时合并尾段。
-
-### 3. 音频聚合
-
-多段合成后，若都是**同参数 PCM WAV**，直接拼接成一条语音；参数不一致（或 mp3 等格式）时降级为多段发送，首段作为回复、其余用 `session.send()` 补发。
-
-### 4. 自适应超时
-
-`vitsbench` 按长度阶梯（默认 6 / 12 / 24 字）实测后端，最小二乘拟合：
-
-```
-估算耗时 = a + b × 字数
-超时     = clamp(overhead + factor × 估算耗时, min, max)
+```text
+请求
+ │
+ ├─ runtime        Koishi 服务 / 指令 / ChatLuna v1 工具 / v2 <voice>
+ │
+ ├─ engine         Deadline · 排队 · 重试 · 熔断 · 分段 · 音频上限 · Outcome
+ │
+ ├─ protocol       SVP/1：VoiceRequest / VoiceResult / VoiceError / Reason
+ ├─ mapping        声明式请求/响应/讲者/错误映射 + 受限表达式
+ ├─ audio          嗅探 · WAV 校验/拼接 · 55s 上限
+ │
+ ├─ adapters       registry / loader / compiler / 热加载 / 代码适配器
+ │
+ └─ 文件            presets/（随包只读）  data/local-vitspro/adapters/（你的实例）
 ```
 
-拟合结果写回内存，下一条消息立即生效。也可以用 `timeout.mode = manual` 固定超时，两者是并列模式。
-
-还没有样本的前 3 次调用会用 `timeout.coldStart`（默认 60s），避免「后端第一次加载模型慢」被误判成超时。机器特别慢（比如 CPU 跑 GPT-SoVITS，实测单句几十秒到两分钟）时，直接在对应后端写 `timeout: 300000` 覆盖，最稳。
-
-### 5. 熔断与降级
-
-每个后端一份状态机：连续失败到阈值进入 `open`，冷却后只放一个探测请求（`half-open`），成功即恢复。
-
-- `AUTH`（401/403）一次即永久熔断，`vitsdebug on` 或改配置才恢复；
-- `BAD_REQUEST`（400/422）不熔断，只降级并记日志；
-- 降级提示按原因 10 分钟节流；
-- 工具路径（chatluna-character）抛 `VitsDegradeError` 让调用方用解析好的文字兜底；服务路径（chatluna 渲染器）直接回纯文本，避免整条回复被 `middleware_error` 吃掉。
+核心四层（`protocol`、`mapping`、`audio`、`engine`）不依赖 koishi，可单独测试；厂商知识只存在于 `presets/` 与旧配置迁移垫片里。
 
 ## 安装
 
@@ -74,216 +55,314 @@ npm i koishi-plugin-local-vitspro
 npm update koishi-plugin-local-vitspro
 ```
 
-### 自动配置（推荐）
+## 快速开始
 
-只填 URL 与凭证，插件自己探测后端类型与协议：
+### 1. 准备实例目录
 
-```yaml
-plugins:
-  local-vitspro:
-    auto:
-      enabled: true
-      url: http://127.0.0.1:23456       # 换成你的后端地址
-      username: 用户名                   # Basic Auth（没有就留空）
-      password: 密码
-      # apiKey: xxx                     # 用 X-API-KEY 的后端
-      # token: xxx                      # 用 Authorization: Bearer 的后端
-      # backendTimeout: 300000          # 后端很慢（CPU 推理）时直接写死请求超时
+插件配置里的 `adapterDir` 默认是 `data/local-vitspro/adapters`（相对 Koishi 工作目录，可用绝对路径）。每个子目录是一个实例：
+
+```text
+data/local-vitspro/adapters/
+  my-vits/
+    adapter.json     # 可选：本地定义（没有就用内置预设）
+    config.yml       # 必需：地址、密钥、参数档
 ```
 
-探测顺序（全部是无副作用的 GET）：`/voice/speakers` → `/openapi.json` → `/tts` → `/`。
+### 2. 用内置预设
 
-- **vits-simple-api**：识别后自动拉讲者，真正做到「只填 URL」；
-- **GPT-SoVITS v2 / v1**：能识别出版本，但它没有讲者列表接口，仍需在手动后端里为讲者配置 `ref_audio_path`（参考音频是服务端路径，无法猜）；
-- 探测结果缓存 60s；`vitsdebug` 能看到结论，`vitsdebug probe` 会逐步打印每个探测请求的 URL / 状态码 / 耗时。
-
-自动与手动可以并存：同类型同地址的手动后端存在时，自动结果不会重复添加。
-
-拉到讲者后，控制台「基础 → defaultSpeaker」会变成**下拉框**，直接选当前可用的讲者即可（`vitsdebug speakers` 里也能看到完整 key）。讲者新增/变化时会自动刷新这个下拉。
-
-### 手动配置
-
-想精确控制就走手动，字段完全显式：
+`vits-simple-api` 的 `config.yml`：
 
 ```yaml
-plugins:
-  local-vitspro:
-    defaultSpeaker: 测试_ZH
-    backends:
-      - type: vits-simple-api
-        label: 本地
-        url: http://127.0.0.1:23456
-        autoPullSpeaker: true
-        speakers:
-          - name: 测试
-            id: 0
-            type: VITS
-            languages: [ZH]
+adapter: vits-simple-api
+label: 本地 VITS
+enabled: true
+config:
+  baseUrl: http://127.0.0.1:23456
+  apiKey: ${VITS_KEY}        # 支持 ${VAR} / ${VAR:-默认值}
+voices:
+  - name: 派蒙
+    id: pai
+    languages: [ZH]
+    params:
+      type: VITS
+      id: 0
+timeouts:
+  prepareMs: 10000
+  firstByteMs: 30000
 ```
 
-`url` 填根地址即可；填完整的合成端点（如 `…/voice/vits`）或带尾部 `/voice` 也会自动还原。后端很慢时加 `timeout: 300000`（毫秒）覆盖动态超时。
+保存后自动热加载（`adapterWatch`，默认开，250ms 去抖）。然后：
 
-配好后发 `vitsdebug speakers` 确认讲者，再发 `vitsbench` 让超时模型吃到真实速度。
+```text
+vitsdebug adapters      # 看实例是否 active
+vitsdebug speakers      # 看讲者 key
+vitspro -s "本地 VITS/派蒙_ZH" 你好，这是一条测试语音。
+```
 
-`type` 可以省略：缺少时按字段推断（有 `url` → vits-simple-api；有 `ref_audio_path` / `gpt_weights` / `apiVersion` → GPT-SoVITS；`accountId` → QQ 声聊；`reference_id` → fish-audio）。推断结果会写进日志，`vitsdebug` 里能看到；无法推断或缺少必填字段的条目会被跳过并说明原因，不会再出现「静默 0 个讲者」。
+### 3. 接入没见过的协议
 
-## 支持的后端
+复制 [docs/quickstart.md](docs/quickstart.md) 里的 OpenAI 兼容示例，改 `path`/`body` 即可。多数 HTTP/JSON TTS 不需要写代码；实在表达不了再写 `adapter.js`。
 
-| 后端 | 必填 | 说明 |
-| --- | --- | --- |
-| `vits-simple-api` | `url` | 支持 `X-API-KEY`、HTTP Basic Auth、自动拉取讲者（`/voice/speakers`） |
-| `GPT-SoVITS2` | `url` + 讲者 `ref_audio_path` | 同时支持 `api_v2.py`（`/tts`）与老版 `api.py`（`/`），可切换 GPT / SoVITS 底模 |
-| `gsv-api` | `url` | GSV 工作台自带的 v1 公开 API（`/v1/health`、`/v1/speakers`、`/v1/audio/speech`），角色/情绪由服务端管理 |
-| `fish-audio` | `apiKey` | 云端服务，按 `reference_id` 选音色 |
-| `qq-voice` | `accountId` | QQ 声聊，仅群聊，依赖 OneBot |
+## 内置预设
 
-讲者条目可以写任意额外参数（`noise`、`noise_w`、`length`、`sdp_ratio`、`preset`、`prompt_text`、`speed` 等），会透传给对应后端。
+| 预设 | 说明 |
+| --- | --- |
+| `vits-simple-api` | VITS / W2V2-VITS / BERT-VITS2 / GPT-SOVITS 讲者统一走 `/voice/*`；可自动拉讲者 |
+| `gsv-api` | GSV 工作台 v1 公开 API：角色、情绪、语言由服务端管理 |
+| `gpt-sovits-v2` | `api_v2.py`：参考音频 + 底模切换（derive + prepare + cache） |
+| `gpt-sovits-v1` | 老版 `api.py`：`refer_wav_path` / `prompt_language` 等 |
+| `fish-audio` | Fish Audio 云端，`reference_id` 选音色 |
+| `qq-voice` | QQ 声聊（代码适配器，OneBot 群聊，直接发送） |
 
-### GPT-SoVITS 配置
+### GPT-SoVITS v2
 
-GPT-SoVITS 没有「讲者列表」接口，讲者就是一组参考音频配置。`ref_audio_path` 必须是**后端机器上的路径**，不是你本地的。
+推荐用「模型 + 情感」自动派生路径，路径规则写在实例 `config` 里，也能随时改：
 
 ```yaml
-- type: GPT-SoVITS2
-  label: 丛雨
-  url: http://127.0.0.1:9880
-  apiVersion: v2          # v2=api_v2.py（默认）；v1=老版 api.py
-  method: auto            # auto=先 POST，405/404 回退 GET；也可 get / post
-  config:                 # 全局默认请求参数，讲者里可覆盖
-    text_split_method: cut5
-    batch_size: 1
-    top_k: 15
-    top_p: 1
-    temperature: 1
-  speakers:
-    - name: 丛雨
-      ref_audio_path: audio/mur001_062.ogg   # 服务端路径
-      aux_ref_audio_paths: []
+adapter: gpt-sovits-v2
+label: 银狼
+config:
+  baseUrl: http://127.0.0.1:9880
+  sovitsPrefix: SoVITS_weights_v4/
+  sovitsSuffix: _e1_s199.pth
+  gptPrefix: GPT_weights_v4/
+  gptSuffix: -e5.ckpt
+  refsPrefix: refs/
+voices:
+  - name: 银狼-开心
+    id: yinlang-happy
+    languages: [ZH]
+    params:
+      model: 银狼
+      emotion: 开心
+      prompt_text: 今天也要一起玩吗？
+      prompt_lang: zh
+  - name: 银狼-平静
+    id: yinlang-calm
+    languages: [ZH]
+    params:
+      model: 银狼
+      emotion: 平静
+      prompt_text: 今天也要一起玩吗？
+      prompt_lang: zh
+```
+
+插件不知道 `model` / `emotion` 是什么，只负责把它们交给预设的 `derive` 拼路径。也可以直接写真路径：
+
+```yaml
+params:
+  sovits_weights: SoVITS_weights_v4/银狼_e1_s199.pth
+  gpt_weights: GPT_weights_v4/银狼-e5.ckpt
+  ref_audio_path: refs/银狼/开心.wav
+  prompt_text: 今天也要一起玩吗？
+  prompt_lang: zh
+```
+
+其它参数（`text_split_method`、`top_k`、`temperature`、`seed`、`speed` 等）都放进 `params`，默认值与官方 `api_v2.py` 一致。同一模型会跳过重复切模；换情感只换参考音频、不重切底模。
+
+### GPT-SoVITS v1
+
+```yaml
+adapter: gpt-sovits-v1
+label: 旧版 GSV
+config:
+  baseUrl: http://127.0.0.1:9880
+voices:
+  - name: 丛雨
+    languages: [ZH]
+    params:
+      ref_audio_path: audio/mur001_062.ogg
       prompt_text: ほれ、吾輩の言った通りであろう？
       prompt_lang: ja
       text_lang: zh
-      gpt_weights: GPT_SoVITS/pretrained_models/xxx.ckpt   # 可选，切换底模
-      sovits_weights: SoVITS_weights_v2/xxx.pth            # 可选
-      languages: [ZH, EN, JA]   # 可选：按语言生成多个讲者 key（丛雨_ZH、丛雨_EN…）
 ```
 
-对得上官方 `api_v2.py` 的参数：`top_k` / `top_p` / `temperature` / `text_split_method` / `batch_size` / `batch_threshold` / `split_bucket` / `speed_factor` / `fragment_interval` / `seed` / `media_type` / `streaming_mode` / `parallel_infer` / `repetition_penalty` / `sample_steps` / `cfg_rate` / `super_sampling` / `use_cuda_graph`，默认值与官方一致。
+v1 没有底模切换接口，`gpt_weights` / `sovits_weights` 会被忽略；参数名由预设映射为 `refer_wav_path` / `prompt_language` / `text_language` / `inp_refs`。
 
-几个容易踩的点：
-
-- 失败时官方返回 **HTTP 400 + JSON**（`message` / `Exception`），插件会把这段内容拼进错误信息，方便直接定位；
-- `media_type: raw` 没有音频头，无法与其他段拼接，建议用 `wav`；
-- 老版 `api.py`（`apiVersion: v1`）的参数名是 `refer_wav_path` / `prompt_language` / `text_language` / `inp_refs` / `speed`，插件会自动映射，且 **v1 没有底模切换接口**，`gpt_weights` / `sovits_weights` 会被忽略；
-- 如果是 vits-simple-api，它自带 `/voice/speakers`，不需要手写讲者。
-
-### GSV API v1 配置
-
-GSV 工作台在 9880 暴露的 v1 公开 API（不是 `api_v2.py`）：模型、参考音频、采样参数都在工作台（9881）管理，调用方只传文本、角色和情绪。
+### GSV API v1
 
 ```yaml
-- type: gsv-api
-  label: 工作台
-  url: http://127.0.0.1:9880       # 公开 API；9881 是工作台，不要填
-  apiKey: ''                       # 服务端开启鉴权时填
-  authMode: bearer                 # bearer / x-api-key / both
-  format: wav                      # wav 能拼接；ogg 只能分条发
-  language: zh                     # 可选，留空按参考音频语种
-  autoPullSpeaker: true            # 从 /v1/speakers 自动拉角色
-  speakers:                        # 也可以手写（autoPullSpeaker=false）
-    - name: 银狼
-      id: yinlang                  # 必须是角色 id，显示名会 404
-      emotion: 平静                 # 可选，默认情绪
-      languages: [ZH, EN]
+adapter: gsv-api
+label: 工作台
+config:
+  baseUrl: http://127.0.0.1:9880     # 公开 API；9881 是工作台
+  apiKey: ''
+  authMode: bearer                   # bearer / x-api-key / both
+  format: wav                        # wav 可拼接；ogg 只能分条
+  language: zh                       # 可选
+voices:
+  - name: 银狼
+    params:
+      id: yinlang                    # 必须是角色 id，显示名会 404
+      emotion: 平静                   # 可选
 ```
 
-对应文档里的规则都已处理：`speaker` 只接受角色 id、`emotion`/`language`/`format` 可选、未知字段不会传、错误体 `{ error: { code, message } }` 会带进日志。
+### fish-audio
+
+```yaml
+adapter: fish-audio
+label: fish
+config:
+  apiKey: ${FISH_KEY}
+voices:
+  - name: 丁真
+    params:
+      reference_id: ref-123
+      format: mp3
+      chunk_length: 200
+```
+
+### QQ 声聊
+
+```yaml
+adapter: qq-voice
+label: QQ
+voices:
+  - name: 派蒙
+    params:
+      characterId: char-1
+```
+
+只支持 OneBot 群聊；适配器直接调用 `send_group_ai_record` 并返回已发送，不会再补发音频。
+
+## 旧配置迁移（0.1.15）
+
+旧 `backends` 数组仍可直接启动：插件会把它编译成内存实例，讲者数量、key（`label/name_LANG`）与 `speaker_id` 顺序保持一致。`backendsFile` 文件模式同样有效。
+
+想落成目录：
+
+```text
+vitsdebug migrate            # 预演，列出会生成的实例
+vitsdebug migrate --write    # 写入 data/local-vitspro/adapters/<id>/config.yml
+```
+
+写出的文件包含密钥，默认权限 `0600`（非 Windows），注意目录权限。迁移后可清空控制台 `backends`；`0.3.0` 会删除垫片。详见 [docs/migration-0.2.md](docs/migration-0.2.md)。
+
 ## 指令
 
 | 指令 | 说明 | 权限 |
 | --- | --- | --- |
-| `vitspro <text>` | 合成语音，`-s` 指定讲者 | 1 |
-| `vitsbench [backend]` | 基准测速并写回超时模型，`-n` 次数、`-s` 讲者、`-r` 清样本、`-f` 清熔断 | 3 |
-| `vitsdebug` | 状态：后端、讲者数、拟合参数、熔断、建议超时 | 3 |
-| `vitsdebug on` / `vitsdebug off` | 开启并清熔断 / 临时关闭语音 | 3 |
-| `vitsdebug speakers` | 讲者列表（含 `id`），会强制重新拉取 | 3 |
-| `vitsdebug reload` | 立即重新拉取讲者列表 | 3 |
-| `vitsdebug probe [backend]` | 诊断讲者拉取：打印最终 URL、状态码、耗时、原始错误与建议 | 3 |
-| `vitsdebug text <text>` | 打印归一化、切片、决策与超时，不发请求 | 3 |
+| `vitspro <text>` | 合成语音；`-s` 指定讲者，`-m` 多条，`-c` 拼接 | 1 |
+| `vitsbench [backend]` | 长度阶梯测速；`-n` 次数、`-s` 讲者、`-r` 清样本、`-f` 清熔断 | 3 |
+| `vitsdebug` | 状态：实例、讲者、并发、熔断 | 3 |
+| `vitsdebug on` / `off` | 开启并清熔断 / 临时关闭语音 | 3 |
+| `vitsdebug speakers` | 讲者列表（强制刷新） | 3 |
+| `vitsdebug reload` | 重载适配器目录并刷新讲者 | 3 |
+| `vitsdebug adapters` | 实例状态、来源（preset/local/legacy）、错误 | 3 |
+| `vitsdebug config` | 当前生效的关键配置 | 3 |
+| `vitsdebug last [n]` | 最近 n 条请求记录 | 3 |
+| `vitsdebug why` | 最近一条请求的阶段与降级原因 | 3 |
+| `vitsdebug probe [backend]` | 讲者拉取诊断（URL / 状态码 / 耗时 / 错误） | 3 |
+| `vitsdebug detect [url]` | 用预设探针识别协议，打印每个请求结果 | 3 |
+| `vitsdebug migrate [--write]` | 旧 `backends` 迁移预演 / 落盘 | 3 |
+| `vitsdebug text <text>` | 归一化、切片、决策与预算，不发请求 | 3 |
 | `vitsdebug reset [backend]` | 清空测速样本与熔断状态 | 3 |
-
-> 0.1.5 起不再注册 `tts` / `lunavits`：旧插件 `koishi-plugin-local-vits` 用的是这两个名字，同时装会冲突。升级后用 `vitspro` / `vitsdebug` / `vitsbench`。
 
 ## 与 chatluna 配合
 
 ### chatluna v1
 
-插件实现了 `@initencounter/vits` 的 `vits` 服务，chatluna 与 chatluna-character 不需要改动，直接选 `voice` / `mixed-voice` 渲染模式即可。
+插件实现 `@initencounter/vits` 的 `vits` 服务，chatluna / chatluna-character 不需要改动，选 `voice` 或 `mixed-voice` 渲染模式即可。
 
-另外可选注册 chatluna 工具 `vits_say`（`chatlunaTool.enabled`），让模型主动把某句话变成语音。依赖全部是可选 peer + 动态 `import`，没装 chatluna 也能正常加载。
+可选注册工具 `vits_say`（`chatlunaTool.enabled`），让模型主动把某句话变成语音；依赖全部是可选 peer + 动态 import，没装 chatluna 也能正常加载。
 
 ### chatluna v2
 
-v2 没有 v1 的工具注册 API，模型开口走 `<voice>` 元素，由 `voice` 服务的处理器链决定怎么发声。插件会（`chatlunaV2.enabled`，默认开）注册一个处理器，让 `<voice>` 直接用本地后端合成：
+v2 用 `<voice>` 元素表达语音。插件默认（`chatlunaV2.enabled`）注册处理器：
 
-- `<voice speaker="银狼">…</voice>` 用 `speaker` 属性选讲者；不写就用配置里的默认讲者；
-- 当前讲者列表会并入元素的提示词，模型知道能选谁；
-- 合成失败或超过 `chatlunaV2.maxChars`（默认 300 字）时自动改发文字，回复不丢；
-- `chatlunaV2.order` 控制处理器顺序，默认 `100`，压过模型自带的语音。
+- `<voice speaker="银狼">…</voice>` 用 `speaker` 属性选讲者，不写用默认讲者；
+- 当前讲者列表并入元素提示词；
+- 失败或超过 `chatlunaV2.maxChars`（默认 300 字）改发文字；
+- `chatlunaV2.order` 默认 100，压过模型自带语音。
 
-前提是该会话的「语音」富消息开关是开的；关掉后 `<voice>` 按普通文本发。
-
-在 ChatLuna v2 的 `chatluna.yml`「扩展」组里挂上即可，后端配置照常在控制台填：
+在 `chatluna.yml` 的扩展组挂上：
 
 ```yaml
 - id: local-vitspro
   name: koishi-plugin-local-vitspro
 ```
 
-v2 的 `说` 命令走模型语音（`@speak` 角色），与本插件无关；`vitspro` 指令照常可用。
+## 配置
+
+控制台只显示常用项；完整默认值见 [任务书附录 B](docs/refactor-task-book.md#附录-b默认值总表)，`vitsdebug config` 可查生效值。
+
+| 分组 | 关键项 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 适配器 | `adapterDir` | `data/local-vitspro/adapters` | 实例目录 |
+| 适配器 | `adapterWatch` | `true` | 目录热加载 |
+| 适配器 | `allowCodeAdapters` | `false` | 用户目录 `.js` 代码适配器（有执行风险） |
+| 适配器 | `autoDetect.enabled` | `false` | 后台预设探针识别 |
+| 预算 | `budget.deadlineMs` | `45000` | 单请求总预算；应小于外层聊天超时 |
+| 预算 | `budget.prepareMs` | `10000` | 预处理（切模等）总预算 |
+| 预算 | `budget.firstByteMs` | `20000` | 首字节基准；慢后端可调大 |
+| 并发 | `queue.maxConcurrent` / `perInstance` | `4` / `2` | `stateful` 实例强制串行 |
+| 重试 | `retry.max` | `1` | 额外重试次数 |
+| 熔断 | `breaker.failureThreshold` / `cooldownMs` | `3` / `30000` | 滑动窗口 + 半开 |
+| 音频 | `audio.maxSeconds` | `55` | 超出默认转文字 |
+| 音频 | `audio.oversize` | `text` | 可改 `multi`（分条发送） |
+| 文本 | `toolCall.minChars` / `maxChars` | `2` / `300` | 工具路径长度门槛 |
+| 文本 | `command.maxTextChars` | `2000` | 指令/服务路径上限 |
+| 讲者 | `defaultSpeaker` | 空 | `label/name_LANG`，控制台下拉选择 |
+| 降级 | `degrade.tool` | `error` | 工具路径抛 `VitsDegradeError` |
+| 降级 | `degrade.service` / `command` | `text` | 服务/指令路径回文字 |
 
 ## 常见问题
 
-**后端比 Koishi 启动慢，讲者列表空着**
+**有实例但没声音**
 
-不会。拉取失败会标记为「未拉全」并后台按 5s → 9s → 16s… 退避重试，最长 2 分钟一次；拉到即停，最多一分钟后还会自动刷新。也可以手动 `vitsdebug reload`。
+```text
+vitsdebug adapters     # 实例是否 active、错误是什么
+vitsdebug last         # 最近一次 outcome / reason
+vitsdebug why          # 卡在哪个阶段
+vitsdebug probe        # 讲者拉取失败原因
+```
 
-**还是拉不到讲者，是不是协议不对**
+**讲者列表是空的**
 
-先发 `vitsdebug probe`，它会打印最终请求的 URL、状态码、耗时和原始错误。对照看：
+- `vitsdebug adapters` 里实例是否 `active`；
+- 手动档为空且预设会拉远端时，看 `vitsdebug probe` 的 URL/状态码；
+- 后端比 Koishi 启动慢：插件会在后台按 5s 起退避重试，`vitsdebug reload` 可立即重试。
 
-| probe 显示 | 多半是 |
-| --- | --- |
-| `404` | `url` 写成了 `…/voice`（会自动纠正一次）或多了别的路径；也可能这个后端不是 vits-simple-api |
-| `401 / 403` | `apiKey` 或 `username`/`password` 不对 |
-| `CONNECT` | 后端没起、端口不对、防火墙拦了 |
-| `TIMEOUT` | 后端在加载模型，等一会儿再 `vitsdebug reload` |
-| `成功 · 0 个` | 接口通了但后端没加载模型，`/voice/speakers` 本身是空的 |
-| `未请求` | 该后端 `autoPullSpeaker=false`，只能用配置里的 `speakers` |
+**401 / 403**
 
-正常返回长这样：`{"VITS":[{"id":0,"name":"派蒙","lang":["zh"]}], "HUBERT-VITS":[…], "BERT-VITS2":[…], "GPT-SOVITS":[…]}`，本插件也兼容数组、`{data:[…]}`、`{speakers:[…]}` 这几种写法。
+检查 `config.apiKey`、`username`/`password`；`${ENV}` 是否注入。`vitsdebug config` 看的是插件配置，不打印实例密钥。
 
-**没声音 / 只有文字**
+**总是超时**
 
-先发 `vitsdebug` 看后端状态与熔断；`AUTH` 熔断检查账密或 API Key；再用 `vitsdebug text <文本>` 看决策与超时。降级时会有一次中文提示（可关）。
+先把 `budget.firstByteMs` 调到 60000~120000（CPU 跑 GPT-SoVITS 可能更慢），或把 `budget.deadlineMs` 调到小于外层聊天超时；`vitsbench` 可实测后端速度。确认外层（ChatLuna/OneBot）超时没有先打回。
 
-**一句长话变成了好几条语音**
+**一句长话变成多条语音**
 
-说明 WAV 参数不一致、走了多段降级。确认后端都返回同采样率 WAV，或把 `aggregate.type` 设为 `concat` 观察日志。
+WAV 参数不一致或超过 `audio.maxSeconds` 且 `oversize=multi`；希望转文字就保持默认 `text`。
 
-**想用旧插件的配置**
+**适配器文件写坏了**
 
-不支持迁移，也不读取旧路径。直接在控制台按上面的示例配一遍，或把后端列表写成 YAML 并设 `backendsSource: file`。
+`vitsdebug adapters` 会显示错误；单个实例无效不影响其它实例，热加载会保留上一份可用版本（标记 `stale`）。
+
+**想用旧插件的 data/local-vits 目录**
+
+不读取旧路径。用 `vitsdebug migrate --write` 从旧 `backends` 生成，或按示例重配。
+
+## 开发与验收
+
+```bash
+npm run typecheck
+npm test                 # 全部单元/集成/验收用例
+npm run smoke            # 构建后在真实 Koishi Context 跑 18 项
+npm run acceptance       # 验收子集，写 docs/acceptance-record.md
+npm run pack:check       # 检查 npm 包内容（presets/docs、无 tests/密钥）
+```
+
+- 适配器规范：[docs/adapter-spec.md](docs/adapter-spec.md)
+- 任务书与设计决策：[docs/refactor-task-book.md](docs/refactor-task-book.md)
+- 基线（0.1.15 冻结行为）：[docs/baseline.md](docs/baseline.md)
+- 进度与偏差记录：[docs/refactor-progress.md](docs/refactor-progress.md)
+- 发布清单（版本、门禁、提交、回滚）：[docs/release-checklist.md](docs/release-checklist.md)
 
 ## 来源
 
-本项目改自 [SilverWolfHoney/koishi-plugin-local-vits](https://github.com/SilverWolfHoney/koishi-plugin-local-vits)——它是 [ChatLunaLab/luna-vits](https://github.com/ChatLunaLab/luna-vits) 的本地化改版，多后端抽象、适配器思路与指令设计都来自上游，感谢原作者。
+本项目改自 [SilverWolfHoney/koishi-plugin-local-vits](https://github.com/SilverWolfHoney/koishi-plugin-local-vits)——它是 [ChatLunaLab/luna-vits](https://github.com/ChatLunaLab/luna-vits) 的本地化改版；多后端抽象、适配器思路与指令设计来自上游，感谢原作者。
 
 ## License
 
 [MIT](./LICENSE)
-
-
-
-
-
-

@@ -6,6 +6,8 @@
   "types": "lib/index.d.ts",
   "files": [
     "lib",
+    "presets",
+    "docs",
     "locales",
     "readme.md",
     "CHANGELOG.md",
@@ -40,7 +42,9 @@
     "smoke": "npm run build && node scripts/smoke.cjs",
     "verify": "npm run typecheck && npm run test && npm run smoke",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "acceptance": "vitest run tests/acceptance --reporter=verbose",
+    "pack:check": "node scripts/pack-check.cjs"
   },
   "dependencies": {
     "@initencounter/vits": "^0.0.3",

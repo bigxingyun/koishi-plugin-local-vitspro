@@ -1,6 +1,6 @@
 import { Context } from 'koishi'
 import { VitsProService } from '../service'
-import { VitsDegradeError } from '../core/errors'
+import { VitsDegradeError } from '../runtime/finish'
 
 export function registerVitspro(ctx: Context, service: VitsProService): void {
     // 不注册任何别名：旧插件的 `lunavits` / 其它插件的 `tts` 都可能与之冲突

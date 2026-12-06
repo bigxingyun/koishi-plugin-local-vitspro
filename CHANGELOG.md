@@ -1,5 +1,20 @@
 # Changelog
 
+## 未发布（0.2.0-alpha，SVP/1 重构）
+
+> 完整说明见 docs/refactor-task-book.md、docs/adapter-spec.md、docs/migration-0.2.md。
+
+- **Breaking**：删除 Pipeline 导出、5 个厂商 Backend 类型与 schema；ackends 配置降级为一次性迁移垫片（0.3.0 删除）。
+- 新增内部标准协议 SVP/1：VoiceRequest/VoiceResult/VoiceDescriptor/VoiceError/Outcome，oice.params 完全不透明。
+- 五层架构：protocol / mapping + audio + engine / adapters 运行时 / runtime；核心零 koishi 依赖。
+- 适配器外置为 presets/（vits-simple-api、gsv-api、fish-audio、gpt-sovits-v1/v2、qq-voice），支持用户目录覆盖与热加载。
+- 声明式适配器：derive / prepare（when/cache/capture）/ bodySpread / 受限 DSL / audio|base64|url / probe。
+- 超时治理重做：Deadline + AbortSignal 真取消、阶段预算、排队、重试、滑动窗口熔断、半开租约。
+- 降级统一 Outcome + Reason，出口折叠回旧 VitsDegradeError.code；请求日志环形 100 条。
+- 音频层：格式嗅探、WAV 拼接、55s 上限（默认转文字，可改 multi）。
+- 诊断：itsdebug adapters|config|last|why|detect|migrate；itsdebug migrate --write 落盘。
+- 默认值集中在配置；itsdebug config 可查。
+
 ## 0.1.15 (2026-12-06)
 
 - 新增 ChatLuna v2 适配（`chatlunaV2`，默认开启）：注册 `voice` 服务处理器，让 `<voice>` 元素直接用本地后端合成。

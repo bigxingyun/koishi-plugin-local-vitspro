@@ -1,0 +1,76 @@
+{
+  "protocol": "svp/1",
+  "id": "gsv-api",
+  "label": "GSV API v1",
+  "description": "GPT-SoVITS 工作台自带的 v1 公开 API：角色、情绪、语言由服务端管理",
+  "capabilities": {
+    "synthesize": true,
+    "listVoices": true,
+    "formats": ["wav", "ogg"],
+    "maxChars": 500,
+    "delivery": "return"
+  },
+  "requires": ["baseUrl"],
+  "connection": {
+    "baseUrl": "{{ config.baseUrl }}",
+    "headers": {
+      "Authorization": "{{ (config.apiKey && (config.authMode == 'bearer' || config.authMode == 'both' || !config.authMode)) | if(('Bearer ' | concat(config.apiKey)), '') }}",
+      "X-API-Key": "{{ (config.apiKey && (config.authMode == 'x-api-key' || config.authMode == 'both')) | if(config.apiKey, '') }}"
+    }
+  },
+  "profile": {
+    "derive": {
+      "language": "{{ config.language | default(language) | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(config.language | default(language) | lower) }}"
+    }
+  },
+  "synthesize": {
+    "method": "POST",
+    "path": "/v1/audio/speech",
+    "headers": { "Content-Type": "application/json" },
+    "body": {
+      "text": "{{ text }}",
+      "speaker": "{{ params.id }}",
+      "format": "{{ config.format | default('wav') }}",
+      "emotion": "{{ params.emotion }}",
+      "language": "{{ derived.language }}"
+    },
+    "response": { "mode": "audio" }
+  },
+  "listVoices": {
+    "method": "GET",
+    "path": "/v1/speakers",
+    "response": {
+      "map": {
+        "id": "{{ item.id }}",
+        "name": "{{ item.name }}",
+        "languages": "{{ item.languages }}",
+        "styles": "{{ item.emotions }}",
+        "params": {
+          "id": "{{ item.id }}",
+          "emotions": "{{ item.emotions }}",
+          "default_emotion": "{{ item.default_emotion }}"
+        }
+      }
+    }
+  },
+  "errors": {
+    "byStatus": {
+      "401": "AUTH",
+      "403": "AUTH",
+      "404": "BAD_REQUEST",
+      "429": "RATE_LIMIT",
+      "5xx": "SERVER"
+    },
+    "retryable": ["TIMEOUT", "CONNECT", "SERVER", "RATE_LIMIT", "EMPTY"]
+  },
+  "probe": {
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/v1/speakers",
+        "expectStatus": [200]
+      }
+    ],
+    "score": 45
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "protocol": "svp/1",
+  "id": "fish-audio",
+  "label": "fish-audio",
+  "description": "Fish Audio 云端 TTS，reference_id 即参数档",
+  "capabilities": {
+    "synthesize": true,
+    "listVoices": false,
+    "formats": ["wav", "mp3", "pcm"],
+    "maxChars": 500,
+    "delivery": "return"
+  },
+  "connection": {
+    "baseUrl": "{{ config.baseUrl | default('https://api.fish.audio') }}",
+    "auth": {
+      "type": "bearer",
+      "token": "{{ config.apiKey }}"
+    }
+  },
+  "synthesize": {
+    "method": "POST",
+    "path": "/v1/tts",
+    "headers": { "Content-Type": "application/json" },
+    "body": {
+      "text": "{{ text }}",
+      "reference_id": "{{ params.reference_id }}",
+      "format": "{{ params.format | default('wav') }}",
+      "chunk_length": "{{ params.chunk_length | default(50) }}",
+      "normalize": "{{ params.normalize | default(true) }}",
+      "mp3_bitrate": "{{ params.mp3_bitrate | default(64) }}",
+      "latency": "{{ params.latency | default('normal') }}"
+    },
+    "response": { "mode": "audio" }
+  },
+  "errors": {
+    "byStatus": {
+      "401": "AUTH",
+      "403": "AUTH",
+      "404": "BAD_REQUEST",
+      "429": "RATE_LIMIT",
+      "5xx": "SERVER"
+    },
+    "retryable": ["TIMEOUT", "CONNECT", "SERVER", "RATE_LIMIT", "EMPTY"]
+  }
+}
