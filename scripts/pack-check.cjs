@@ -37,8 +37,8 @@ if (leaked.length) console.error(`不应包含：${leaked.slice(0, 20).join(', '
 if (secrets.length) console.error(`可疑密钥文件：${secrets.join(', ')}`)
 
 const changelog = readFileSync('CHANGELOG.md', 'utf8')
-const changelogOk = changelog.includes('0.2.0-alpha')
-if (!changelogOk) console.error('CHANGELOG 缺少 0.2.0-alpha 条目')
+const changelogOk = changelog.includes('0.2.0')
+if (!changelogOk) console.error('CHANGELOG 缺少 0.2.0 条目')
 
 if (missing.length || leaked.length || secrets.length || !changelogOk) {
     process.exitCode = 1

@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布（0.2.0-alpha，SVP/1 重构）
+## 0.2.0 (2026-12-06)
 
 > 完整说明见 docs/refactor-task-book.md、docs/adapter-spec.md、docs/migration-0.2.md。
 
