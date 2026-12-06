@@ -1,0 +1,22 @@
+{
+  "backend": "vits-simple-api (GPT-SOVITS)",
+  "calls": [
+    {
+      "method": "POST",
+      "url": "{{base}}/voice/gpt-sovits",
+      "responseType": "arraybuffer",
+      "body": {
+        "text": "テスト",
+        "lang": "ja",
+        "id": "0",
+        "preset": "default",
+        "prompt_text": "参考文本",
+        "prompt_lang": "ja"
+      }
+    }
+  ],
+  "result": {
+    "mime": "audio/wav",
+    "bytes": 32044
+  }
+}

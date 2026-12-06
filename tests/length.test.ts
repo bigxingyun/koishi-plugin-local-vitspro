@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasSpeakableContent, speakableLength } from '../src/core/length'
+import { hasSpeakableContent, speakableLength } from '../src/engine/text/length'
 
 describe('speakableLength', () => {
     it('汉字按 1 字计', () => {

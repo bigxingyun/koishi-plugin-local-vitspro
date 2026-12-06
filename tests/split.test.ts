@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitText } from '../src/core/split'
+import { splitText } from '../src/engine/split'
 import { sentenceOfLength, textOfLength } from './helpers'
 
 describe('splitText', () => {

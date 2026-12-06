@@ -5,7 +5,7 @@ import {
     normalize,
     stripEmoji,
     stripMarkdown
-} from '../src/core/normalize'
+} from '../src/engine/text/normalize'
 import { characterVoiceMessage } from './helpers'
 
 describe('normalize', () => {

@@ -1,0 +1,23 @@
+{
+  "backend": "vits-simple-api",
+  "calls": [
+    {
+      "method": "POST",
+      "url": "{{base}}/voice/vits",
+      "headers": {
+        "X-API-KEY": "***",
+        "Authorization": "***"
+      },
+      "responseType": "arraybuffer",
+      "body": {
+        "text": "你好世界",
+        "lang": "zh",
+        "id": "3"
+      }
+    }
+  ],
+  "result": {
+    "mime": "audio/wav",
+    "bytes": 32044
+  }
+}

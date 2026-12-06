@@ -1,0 +1,82 @@
+{
+  "protocol": "svp/1",
+  "id": "vits-simple-api",
+  "label": "vits-simple-api",
+  "description": "vits-simple-api / VITS 生态：VITS、W2V2-VITS、BERT-VITS2、GPT-SOVITS 讲者统一走 /voice/*",
+  "capabilities": {
+    "synthesize": true,
+    "listVoices": true,
+    "formats": ["wav", "ogg", "mp3"],
+    "maxChars": 500,
+    "delivery": "return"
+  },
+  "requires": ["baseUrl"],
+  "connection": {
+    "baseUrl": "{{ config.baseUrl }}",
+    "headers": {
+      "X-API-KEY": "{{ config.apiKey }}",
+      "Authorization": "{{ config.username | if(('Basic ' | concat(config.username | concat(':', config.password) | base64)), '') }}"
+    }
+  },
+  "profile": {
+    "derive": {
+      "lang": "{{ language | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'zh_cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(language | lower | default('zh')) }}",
+      "prompt_lang": "{{ params.prompt_lang | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(params.prompt_lang | lower | default(derived.lang)) }}"
+    }
+  },
+  "synthesize": {
+    "method": "POST",
+    "path": "/voice/{{ params.type | map({ 'VITS': 'vits', 'W2V2-VITS': 'w2v2-vits', 'BERT-VITS2': 'bert-vits2', 'GPT-SOVITS': 'gpt-sovits' }) | default('vits') }}",
+    "bodyType": "multipart",
+    "body": {
+      "text": "{{ text }}",
+      "lang": "{{ derived.lang }}",
+      "id": "{{ params.id }}"
+    },
+    "bodySpread": "{{ (params.type == 'GPT-SOVITS') | if({ prompt_text: params.prompt_text, prompt_lang: derived.prompt_lang, preset: params.preset, batch_size: params.batch_size, temperature: params.temperature, top_p: params.top_p, top_k: params.top_k, speed: params.speed, segment_size: params.segment_size, format: params.format }, { id: params.id, length: params.length, noise: params.noise, noise_w: params.noise_w, segment_size: params.segment_size, emotion: params.emotion, sdp_ratio: params.sdp_ratio, text_prompt: params.text_prompt, format: params.format }) }}",
+    "files": [
+      {
+        "field": "reference_audio",
+        "path": "{{ params.reference_audio }}"
+      }
+    ],
+    "timeout": { "firstByteMs": 60000 },
+    "response": { "mode": "audio" }
+  },
+  "listVoices": {
+    "method": "GET",
+    "path": "/voice/speakers",
+    "response": {
+      "map": {
+        "id": "{{ item.id }}",
+        "name": "{{ item.name }}",
+        "languages": "{{ item.lang }}",
+        "params": {
+          "type": "{{ item.group | default('VITS') }}",
+          "id": "{{ item.id }}"
+        }
+      }
+    }
+  },
+  "errors": {
+    "byStatus": {
+      "401": "AUTH",
+      "403": "AUTH",
+      "404": "BAD_REQUEST",
+      "422": "BAD_REQUEST",
+      "429": "RATE_LIMIT",
+      "5xx": "SERVER"
+    },
+    "retryable": ["TIMEOUT", "CONNECT", "SERVER", "RATE_LIMIT", "EMPTY"]
+  },
+  "probe": {
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/voice/speakers",
+        "expectStatus": [200]
+      }
+    ],
+    "score": 50
+  }
+}

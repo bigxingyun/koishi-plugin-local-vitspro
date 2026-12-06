@@ -1,0 +1,19 @@
+{
+  "backend": "qq-voice",
+  "calls": [
+    {
+      "method": "ACTION",
+      "url": "onebot:send_group_ai_record",
+      "body": {
+        "group_id": "123456",
+        "character": "char-1",
+        "text": "你好"
+      }
+    }
+  ],
+  "result": {
+    "mime": "audio/wav",
+    "bytes": 0,
+    "sent": true
+  }
+}

@@ -265,3 +265,94 @@ function truncate(text: string, max = 80): string {
 
 
 
+
+// ---------------------------------------------------------------------------
+// 新运行时的诊断输出
+// ---------------------------------------------------------------------------
+
+export function formatAdapters(service: VitsProService): string {
+    const records = service.runtime.instances()
+    if (records.length === 0) {
+        return '没有加载任何适配器实例：检查 adapterDir 或旧 backends 配置。'
+    }
+
+    const rows = [`适配器实例：${records.length} 个`]
+    for (const record of records) {
+        const icon =
+            record.status === 'active'
+                ? '✓'
+                : record.status === 'disabled'
+                  ? '⏸'
+                  : record.status === 'skipped'
+                    ? '↷'
+                    : '✗'
+        rows.push(
+            `${icon} ${record.id} · ${record.status} · ${record.label} · ${
+                record.definitionId
+            } · ${record.source} · ${record.voices.length} 个讲者` +
+                (record.error ? `\n　! ${record.error}` : '')
+        )
+    }
+    for (const warning of service.runtime.loadWarnings()) {
+        rows.push(`! ${warning}`)
+    }
+    return rows.join('\n')
+}
+
+export function formatConfig(service: VitsProService): string {
+    const config = service.config
+    return [
+        '生效配置（关键项）：',
+        `预算：deadline=${config.budget.deadlineMs}ms · prepare=${config.budget.prepareMs}ms · firstByte=${config.budget.firstByteMs}ms · queue=${config.budget.queueMs}ms`,
+        `并发：全局 ${config.queue.maxConcurrent} · 每实例 ${config.queue.perInstance} · 分段 ${config.split.concurrency}`,
+        `重试：${config.retry.max} 次 · 退避 ${config.retry.baseMs}~${config.retry.maxDelayMs}ms`,
+        `熔断：失败 ${config.breaker.failureThreshold} 次 / 窗口 ${config.breaker.windowMs}ms · 冷却 ${config.breaker.cooldownMs}ms`,
+        `音频：上限 ${config.audio.maxSeconds}s · 超限 ${config.audio.oversize} · gap ${config.audio.gapMs}ms`,
+        `切片：${config.split.mode} · 单段 ≤${config.split.maxSegmentChars} · 最多 ${config.split.maxSegments} 段`,
+        `适配器：dir=${config.adapterDir} · watch=${config.adapterWatch} · presets=${config.enablePresets} · code=${config.allowCodeAdapters}`,
+        `自动探测：${config.autoDetect.enabled ? '开' : '关'} · 单探针 ${config.autoDetect.timeoutMs}ms`
+    ].join('\n')
+}
+
+export function formatLast(service: VitsProService, n = 5): string {
+    const records = service.runtime.log.last(n)
+    if (records.length === 0) return '还没有请求记录。'
+    return [
+        `最近 ${records.length} 条请求：`,
+        ...records.map(
+            (record) =>
+                `${new Date(record.at).toLocaleTimeString()} · ${record.source} · ${
+                    record.instanceId ?? '-'
+                } · ${record.outcome}${
+                    record.reason ? `/${record.reason}` : ''
+                } · ${record.textChars} 字 · ${record.totalMs ?? 0}ms · 尝试 ${
+                    record.attempts || 1
+                } 次`
+        )
+    ].join('\n')
+}
+
+export function formatWhy(service: VitsProService): string {
+    const record = service.runtime.log.last(1)[0]
+    if (!record) return '还没有请求记录。'
+    const rows = [
+        `请求 ${record.id}`,
+        `时间：${new Date(record.at).toLocaleString()}`,
+        `来源：${record.source} · 实例：${record.instanceId ?? '-'} · 参数档：${
+            record.voiceKey ?? '-'
+        }`,
+        `结果：${record.outcome}${
+            record.reason ? ` · 原因 ${record.reason}` : ''
+        }${record.errorClass ? ` · 错误类 ${record.errorClass}` : ''}`,
+        `字数：${record.textChars} · 尝试 ${record.attempts || 1} 次 · 总耗时 ${
+            record.totalMs ?? 0
+        }ms`
+    ]
+    if (record.stages.length) {
+        rows.push('阶段：')
+        for (const stage of record.stages) {
+            rows.push(`· ${stage.name} · ${stage.ms}ms · ${stage.outcome}`)
+        }
+    }
+    return rows.join('\n')
+}

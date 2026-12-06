@@ -1,0 +1,24 @@
+{
+  "backend": "vits-simple-api (speakers)",
+  "calls": [
+    {
+      "method": "GET",
+      "url": "{{base}}/voice/speakers"
+    }
+  ],
+  "speakers": [
+    {
+      "name": "派蒙",
+      "id": 0,
+      "lang": [
+        "zh",
+        "ja"
+      ],
+      "languages": [
+        "ZH",
+        "JA"
+      ],
+      "type": "VITS"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "backend": "gsv-api",
+  "calls": [
+    {
+      "method": "GET",
+      "url": "{{base}}/v1/speakers",
+      "headers": {
+        "Authorization": "Bearer ***",
+        "X-API-Key": "***"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "{{base}}/v1/audio/speech",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "responseType": "arraybuffer",
+      "body": {
+        "text": "早上好",
+        "speaker": "spk-1",
+        "format": "wav",
+        "emotion": "生气",
+        "language": "zh"
+      }
+    }
+  ],
+  "result": {
+    "mime": "audio/wav",
+    "bytes": 32044
+  },
+  "speakers": [
+    {
+      "name": "银狼",
+      "languages": [
+        "zh"
+      ],
+      "id": "spk-1",
+      "emotions": [
+        "开心",
+        "生气"
+      ],
+      "defaultEmotion": "开心"
+    }
+  ]
+}

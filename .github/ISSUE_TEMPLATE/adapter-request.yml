@@ -1,0 +1,62 @@
+name: 适配器 / 协议支持
+description: 请求接入一个新的 TTS 协议，或报告内置预设的映射问题
+title: "[adapter] "
+labels: ["adapter"]
+body:
+    - type: markdown
+      attributes:
+        value: |
+          提 issue 前请先看 `docs/adapter-spec.md`：大多数 HTTP/JSON 协议可以用声明式适配器直接接。
+          如果是「循环/签名/WebSocket/任务轮询」这类声明式表达不了的需求，也在这里说明。
+    - type: input
+      id: provider
+      attributes:
+          label: 服务/协议名称
+          placeholder: 例如 fish-audio / 某云 TTS
+      validations:
+          required: true
+    - type: input
+      id: docs
+      attributes:
+          label: 官方文档链接
+      validations:
+          required: true
+    - type: textarea
+      id: request
+      attributes:
+          label: 最小请求示例
+          description: 能跑通的一条请求（URL、method、headers、body），密钥请用占位符
+          render: shell
+      validations:
+          required: true
+    - type: textarea
+      id: response
+      attributes:
+          label: 响应示例
+          description: 成功响应（音频是二进制还是 base64/URL）与典型错误响应
+      validations:
+          required: true
+    - type: textarea
+      id: mapping
+      attributes:
+          label: 期望的参数档与映射
+          description: 讲者/模型/情感/参考音频分别对应请求里的什么字段；哪些需要先调接口准备
+          placeholder: |
+              voices:
+                - name: 银狼-开心
+                  params: { model: 银狼, emotion: 开心 }
+              需要先 GET /set_model 再 POST /tts
+    - type: dropdown
+      id: blocking
+      attributes:
+          label: 是否愿意先自己写 adapter.json
+          options:
+              - 愿意，卡住了再求助
+              - 不愿意，希望内置预设
+    - type: checkboxes
+      id: confirm
+      attributes:
+          label: 确认
+          options:
+              - label: 已确认不是配置问题（`vitsdebug adapters` / `vitsdebug probe` 已看过）
+                required: true

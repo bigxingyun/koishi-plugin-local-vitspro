@@ -1,0 +1,27 @@
+{
+  "backend": "fish-audio",
+  "calls": [
+    {
+      "method": "POST",
+      "url": "{{base}}/v1/tts",
+      "headers": {
+        "Authorization": "***",
+        "Content-Type": "application/json"
+      },
+      "responseType": "arraybuffer",
+      "body": {
+        "chunk_length": 200,
+        "normalize": true,
+        "mp3_bitrate": 64,
+        "latency": "normal",
+        "text": "你好",
+        "format": "mp3",
+        "reference_id": "ref-123"
+      }
+    }
+  ],
+  "result": {
+    "mime": "audio/mpeg",
+    "bytes": 32044
+  }
+}

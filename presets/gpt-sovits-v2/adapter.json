@@ -1,0 +1,100 @@
+{
+  "protocol": "svp/1",
+  "id": "gpt-sovits-v2",
+  "label": "GPT-SoVITS v2 (api_v2)",
+  "description": "GPT-SoVITS api_v2：模型/参考音频/情绪由参数档给出，必要时先切底模",
+  "capabilities": {
+    "synthesize": true,
+    "listVoices": false,
+    "formats": ["wav"],
+    "maxChars": 500,
+    "stateful": true,
+    "delivery": "return"
+  },
+  "requires": ["baseUrl"],
+  "connection": {
+    "baseUrl": "{{ config.baseUrl }}"
+  },
+  "profile": {
+    "derive": {
+      "lang": "{{ language | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'zh_cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(language | lower | default('zh')) }}",
+      "text_lang": "{{ params.text_lang | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(params.text_lang | lower | default(derived.lang)) }}",
+      "prompt_lang": "{{ params.prompt_lang | lower | map({ 'zh': 'zh', 'zh-cn': 'zh', 'cmn': 'zh', 'chinese': 'zh', 'en': 'en', 'en-us': 'en', 'english': 'en', 'jp': 'ja', 'ja': 'ja', 'japanese': 'ja', 'kr': 'ko', 'ko': 'ko', 'korean': 'ko', 'yue': 'yue', 'cantonese': 'yue' }) | default(params.prompt_lang | lower | default(derived.lang)) }}",
+      "sovits_weights": "{{ params.sovits_weights | default(params.model | if((config.sovitsPrefix | default('SoVITS_weights_v4/') | concat(params.model, config.sovitsSuffix | default('_e1_s199.pth'))), '')) }}",
+      "gpt_weights": "{{ params.gpt_weights | default(params.model | if((config.gptPrefix | default('GPT_weights_v4/') | concat(params.model, config.gptSuffix | default('-e5.ckpt'))), '')) }}",
+      "ref_audio": "{{ params.ref_audio_path | default((params.model && params.emotion) | if((config.refsPrefix | default('refs/') | concat(params.model, '/', params.emotion, '.wav')), '')) }}"
+    }
+  },
+  "prepare": [
+    {
+      "when": "{{ derived.sovits_weights }}",
+      "cache": "sovits:{{ derived.sovits_weights }}",
+      "request": {
+        "method": "GET",
+        "path": "/set_sovits_weights",
+        "query": { "weights_path": "{{ derived.sovits_weights }}" }
+      }
+    },
+    {
+      "when": "{{ derived.gpt_weights }}",
+      "cache": "gpt:{{ derived.gpt_weights }}",
+      "request": {
+        "method": "GET",
+        "path": "/set_gpt_weights",
+        "query": { "weights_path": "{{ derived.gpt_weights }}" }
+      }
+    }
+  ],
+  "synthesize": {
+    "method": "POST",
+    "path": "/tts",
+    "headers": { "Content-Type": "application/json" },
+    "body": {
+      "text": "{{ text }}",
+      "text_lang": "{{ derived.text_lang }}",
+      "ref_audio_path": "{{ derived.ref_audio }}",
+      "aux_ref_audio_paths": "{{ params.aux_ref_audio_paths | default([]) }}",
+      "prompt_text": "{{ params.prompt_text | default('') }}",
+      "prompt_lang": "{{ derived.prompt_lang }}",
+      "media_type": "{{ params.media_type | default('wav') }}",
+      "streaming_mode": false,
+      "text_split_method": "{{ params.text_split_method | default('cut5') }}",
+      "batch_size": "{{ params.batch_size | default(1) }}",
+      "batch_threshold": "{{ params.batch_threshold | default(0.75) }}",
+      "split_bucket": "{{ params.split_bucket | default(true) }}",
+      "speed_factor": "{{ params.speed_factor | default(params.speed) | default(1) }}",
+      "fragment_interval": "{{ params.fragment_interval | default(0.3) }}",
+      "top_k": "{{ params.top_k | default(15) }}",
+      "top_p": "{{ params.top_p | default(1) }}",
+      "temperature": "{{ params.temperature | default(1) }}",
+      "seed": "{{ params.seed | default(-1) }}",
+      "parallel_infer": "{{ params.parallel_infer | default(true) }}",
+      "use_cuda_graph": "{{ params.use_cuda_graph | default(true) }}",
+      "repetition_penalty": "{{ params.repetition_penalty | default(1.35) }}",
+      "super_sampling": "{{ params.super_sampling | default(false) }}"
+    },
+    "response": { "mode": "audio" }
+  },
+  "errors": {
+    "byStatus": {
+      "400": "BAD_REQUEST",
+      "401": "AUTH",
+      "403": "AUTH",
+      "404": "BAD_REQUEST",
+      "429": "RATE_LIMIT",
+      "5xx": "SERVER"
+    },
+    "retryable": ["TIMEOUT", "CONNECT", "SERVER", "RATE_LIMIT", "EMPTY"]
+  },
+  "probe": {
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/openapi.json",
+        "expectStatus": [200],
+        "bodyContains": "\"/tts\""
+      }
+    ],
+    "score": 60
+  }
+}

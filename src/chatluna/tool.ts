@@ -1,7 +1,7 @@
 import { Context } from 'koishi'
 import { Config } from '../config'
 import { VitsProService } from '../service'
-import { VitsDegradeError } from '../core/errors'
+import { VitsDegradeError } from '../runtime/finish'
 
 /**
  * 可选注册 chatluna 工具 `vits_say`：让模型可以主动把某句话变成语音。
