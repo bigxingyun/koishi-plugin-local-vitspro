@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.15 (2026-12-06)
+
+- 新增 ChatLuna v2 适配（`chatlunaV2`，默认开启）：注册 `voice` 服务处理器，让 `<voice>` 元素直接用本地后端合成。
+  - `speaker` 属性选讲者；不写则用默认讲者；讲者列表并入元素提示词。
+  - 合成失败或超过 `chatlunaV2.maxChars` 时改发文字；`chatlunaV2.order` 控制处理器顺序。
+  - ChatLuna v1 的 `vits` 服务与 `vits_say` 工具行为不变；v2 环境下找不到 v1 的 `ChatLunaPlugin` 时只记一条 info，不再告警。
+
 ## 0.1.14 (2026-11-08)
 
 - 新增后端 `gsv-api`：适配 GSV 工作台的 v1 公开 API（`/v1/health`、`/v1/speakers`、`/v1/audio/speech`）。

@@ -7,6 +7,7 @@ import {
     BreakerScope,
     AutoConfig,
     ChatlunaToolConfig,
+    ChatlunaV2Config,
     DegradeAction,
     DegradeCode,
     NoticeMode,
@@ -301,6 +302,7 @@ export interface Config {
     command: CommandConfig
     bench: BenchConfig
     chatlunaTool: ChatlunaToolConfig
+    chatlunaV2: ChatlunaV2Config
 }
 
 export const Config: Schema<Config> = Schema.intersect([
@@ -482,7 +484,23 @@ export const Config: Schema<Config> = Schema.intersect([
             sendAudio: Schema.boolean().default(true).hidden(),
             authority: Schema.natural().default(1).hidden()
         })
-    }).description('chatluna 工具').collapse()
+    }).description('chatluna 工具').collapse(),
+
+    Schema.object({
+        chatlunaV2: Schema.object({
+            enabled: Schema.boolean()
+                .default(true)
+                .description(
+                    'ChatLuna v2 下接管 <voice> 元素，用本地后端合成语音'
+                ),
+            order: Schema.number()
+                .default(100)
+                .description('处理器优先级，越大越先执行；默认盖过模型自带的语音'),
+            maxChars: Schema.natural()
+                .default(300)
+                .description('超过该字数不合成，直接发文字')
+        })
+    }).description('chatluna v2').collapse()
 ]) as unknown as Schema<Config>
 
 export const name = 'local-vitspro'

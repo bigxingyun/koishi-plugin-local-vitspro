@@ -85,6 +85,9 @@ async function main() {
         assert.equal(config.degrade.service, 'text')
         assert.equal(config.bench.ladder.length, 3)
         assert.equal(config.chatlunaTool.name, 'vits_say')
+        assert.equal(config.chatlunaV2.enabled, true)
+        assert.equal(config.chatlunaV2.order, 100)
+        assert.equal(config.chatlunaV2.maxChars, 300)
     })
 
     await check('Config schema 解析后端联合类型', () => {
@@ -173,6 +176,38 @@ async function main() {
         })
         assert.equal(element.type, 'text')
         ctx.vits.pipeline.setEnabled(true)
+    })
+
+    await check('ChatLuna v2：voice 服务出现后注册处理器', async () => {
+        const v2 = new Context()
+        v2.set('http', createStubHttp().http)
+        v2.plugin(plugin, plugin.Config({ backends }))
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        await v2.vits.pipeline.refreshVoices()
+
+        const registered = []
+        v2.set('voice', {
+            handler(handler, options) {
+                registered.push({ handler, options })
+                return () => undefined
+            }
+        })
+        await new Promise((resolve) => setTimeout(resolve, 100))
+
+        assert.equal(registered.length, 1, 'voice 处理器未注册')
+        assert.equal(registered[0].options.order, 100)
+        assert.match(
+            String(registered[0].options.prompt()),
+            /stub\/测试_ZH/
+        )
+
+        const fragment = await registered[0].handler(
+            { text: '你好。', attrs: {}, session: {} },
+            async () => []
+        )
+        assert.equal(fragment.length, 1)
+        assert.equal(fragment[0].type, 'audio')
+        assert.equal(h.normalize(fragment).length, 1)
     })
 
     await check('vitsbench 长度阶梯产出报告', async () => {

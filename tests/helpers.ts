@@ -72,7 +72,8 @@ export function makeConfig(patch: Partial<Config> = {}): Config {
             name: 'vits_say',
             sendAudio: true,
             authority: 1
-        }
+        },
+        chatlunaV2: { enabled: true, order: 100, maxChars: 300 }
     }
 
     return { ...base, ...patch }

@@ -215,9 +215,31 @@ GSV 工作台在 9880 暴露的 v1 公开 API（不是 `api_v2.py`）：模型�
 
 ## 与 chatluna 配合
 
+### chatluna v1
+
 插件实现了 `@initencounter/vits` 的 `vits` 服务，chatluna 与 chatluna-character 不需要改动，直接选 `voice` / `mixed-voice` 渲染模式即可。
 
 另外可选注册 chatluna 工具 `vits_say`（`chatlunaTool.enabled`），让模型主动把某句话变成语音。依赖全部是可选 peer + 动态 `import`，没装 chatluna 也能正常加载。
+
+### chatluna v2
+
+v2 没有 v1 的工具注册 API，模型开口走 `<voice>` 元素，由 `voice` 服务的处理器链决定怎么发声。插件会（`chatlunaV2.enabled`，默认开）注册一个处理器，让 `<voice>` 直接用本地后端合成：
+
+- `<voice speaker="银狼">…</voice>` 用 `speaker` 属性选讲者；不写就用配置里的默认讲者；
+- 当前讲者列表会并入元素的提示词，模型知道能选谁；
+- 合成失败或超过 `chatlunaV2.maxChars`（默认 300 字）时自动改发文字，回复不丢；
+- `chatlunaV2.order` 控制处理器顺序，默认 `100`，压过模型自带的语音。
+
+前提是该会话的「语音」富消息开关是开的；关掉后 `<voice>` 按普通文本发。
+
+在 ChatLuna v2 的 `chatluna.yml`「扩展」组里挂上即可，后端配置照常在控制台填：
+
+```yaml
+- id: local-vitspro
+  name: koishi-plugin-local-vitspro
+```
+
+v2 的 `说` 命令走模型语音（`@speak` 角色），与本插件无关；`vitspro` 指令照常可用。
 
 ## 常见问题
 

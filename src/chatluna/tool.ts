@@ -109,11 +109,15 @@ function register(
 
             logger.info(`已注册 chatluna 工具 ${name}`)
         } catch (error) {
-            logger.warn(
-                `注册 chatluna 工具失败（不影响 TTS 功能）：${
-                    (error as Error)?.message ?? error
-                }`
-            )
+            const message = (error as Error)?.message ?? String(error)
+            // ChatLuna v2 里没有 v1 的工具依赖；模型改走 <voice>，不需要再报错
+            if (message.includes('Cannot find module')) {
+                logger.info(
+                    '未找到 chatluna v1 的工具依赖（@langchain/core / zod / ChatLunaPlugin），跳过 vits_say（v2 下用 <voice> 元素）'
+                )
+                return
+            }
+            logger.warn(`注册 chatluna 工具失败（不影响 TTS 功能）：${message}`)
         }
     })()
 }

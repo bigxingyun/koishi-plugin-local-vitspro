@@ -10,6 +10,7 @@ import { RefreshLoop } from './core/refresh'
 import { normalizeBackends } from './core/backend-config'
 import { registerCommands } from './commands'
 import { registerChatlunaTool } from './chatluna/tool'
+import { registerChatlunaV2Voice } from './chatluna/voice'
 
 export { Config, name }
 export * from './types'
@@ -92,6 +93,7 @@ export function apply(ctx: Context, config: Config): void {
 
         registerCommands(ctx, config, service)
         registerChatlunaTool(ctx, config, service)
+        registerChatlunaV2Voice(ctx, config, service)
     })
 }
 

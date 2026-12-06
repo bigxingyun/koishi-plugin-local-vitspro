@@ -231,6 +231,13 @@ export interface ChatlunaToolConfig {
     authority: number
 }
 
+/** ChatLuna v2：用本地后端接管 `<voice>` 元素 */
+export interface ChatlunaV2Config {
+    enabled: boolean
+    order: number
+    maxChars: number
+}
+
 /** 自动配置：只填 URL 与凭证，协议/后端类型靠探测 */
 export interface AutoConfig {
     enabled: boolean
